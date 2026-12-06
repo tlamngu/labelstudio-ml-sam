@@ -45,6 +45,6 @@ RUN mkdir -p /models
 EXPOSE 9090
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
-    CMD curl -fsS http://localhost:9090/health || exit 1
+    CMD sh -c 'u="${ML_SERVER_BASIC_AUTH_USER:-${BASIC_AUTH_USER:-}}"; p="${ML_SERVER_BASIC_AUTH_PASS:-${BASIC_AUTH_PASS:-}}"; if [ -n "$u" ] && [ -n "$p" ]; then curl -fsS -u "$u:$p" http://localhost:9090/health; else curl -fsS http://localhost:9090/health; fi' || exit 1
 
 CMD ["gunicorn", "--preload", "--bind", "0.0.0.0:9090", "--workers", "1", "--threads", "2", "--timeout", "180", "_wsgi:app"]

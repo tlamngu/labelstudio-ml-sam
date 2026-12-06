@@ -137,12 +137,16 @@ if __name__ == "__main__":
 
     app = init_app(
         model_class=FastSAMModel,
-        basic_auth_user=args.basic_auth_user,
-        basic_auth_pass=args.basic_auth_pass,
+        basic_auth_user=args.basic_auth_user or os.getenv("BASIC_AUTH_USER"),
+        basic_auth_pass=args.basic_auth_pass or os.getenv("BASIC_AUTH_PASS"),
     )
     app.run(host=args.host, port=args.port, debug=args.debug)
 else:
-    app = init_app(model_class=FastSAMModel)
+    app = init_app(
+        model_class=FastSAMModel,
+        basic_auth_user=os.getenv("ML_SERVER_BASIC_AUTH_USER") or os.getenv("BASIC_AUTH_USER"),
+        basic_auth_pass=os.getenv("ML_SERVER_BASIC_AUTH_PASS") or os.getenv("BASIC_AUTH_PASS"),
+    )
     if (
         os.getenv("FASTSAM_WARMUP_ON_FORK", "true").lower() in ("1", "true", "yes")
         and hasattr(os, "register_at_fork")

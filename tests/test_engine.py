@@ -284,3 +284,28 @@ def test_label_studio_fastsam_model_routing_coords_and_rle(
     auto_resp = adapter.predict([task], context=None)
     assert len(auto_resp.predictions) == 1
     assert len(auto_resp.predictions[0].result) == 2
+
+
+def test_wsgi_basic_auth_enforcement(monkeypatch: pytest.MonkeyPatch):
+    import importlib
+
+    from label_studio_ml import api as ls_api
+
+    monkeypatch.setenv("BASIC_AUTH_USER", "coolify-user")
+    monkeypatch.setenv("BASIC_AUTH_PASS", "super-secret-pass")
+    monkeypatch.setenv("FASTSAM_WARMUP_ON_FORK", "false")
+
+    import _wsgi
+
+    try:
+        importlib.reload(_wsgi)
+        client = _wsgi.app.test_client()
+        assert client.get("/health").status_code == 401
+        ok_resp = client.get(
+            "/health",
+            headers={"Authorization": "Basic Y29vbGlmeS11c2VyOnN1cGVyLXNlY3JldC1wYXNz"},
+        )
+        assert ok_resp.status_code == 200
+        assert ok_resp.get_json()["status"] == "UP"
+    finally:
+        ls_api.BASIC_AUTH = None

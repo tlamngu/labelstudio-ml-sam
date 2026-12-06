@@ -1,16 +1,26 @@
-# Service snippet to append to Coolify's Label Studio Docker Compose stack.
-# Connect inside Label Studio -> Settings -> Model -> Add Model using URL:
-#   http://fastsam-ml:9090
+# Standalone hardened Coolify Compose for FastSAM ML Backend.
+# Deploy as its own Coolify resource with a public HTTPS domain (e.g. https://fastsam.versys-research.com)
+# so Label Studio can keep SSRF_PROTECTION_ENABLED=true.
+#
+# In Label Studio -> Project -> Settings -> Model -> Add Model:
+#   URL: https://fastsam.versys-research.com
+#   Enable Basic Auth with BASIC_AUTH_USER / BASIC_AUTH_PASS
 
 services:
   fastsam-ml:
     image: ghcr.io/${GHCR_OWNER:-your-org}/ls-ml-sam3:fastsam-cuda
     container_name: fastsam-ml
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "9090"
     environment:
-      LABEL_STUDIO_HOST: http://labelstudio:8080
-      LABEL_STUDIO_URL: http://labelstudio:8080
+      LABEL_STUDIO_HOST: ${LABEL_STUDIO_HOST:-https://labelstudio.versys-research.com}
+      LABEL_STUDIO_URL: ${LABEL_STUDIO_URL:-https://labelstudio.versys-research.com}
       LABEL_STUDIO_API_KEY: ${LABEL_STUDIO_API_KEY:?Set LABEL_STUDIO_API_KEY in Coolify environment}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?Set BASIC_AUTH_USER in Coolify environment}
+      BASIC_AUTH_PASS: ${BASIC_AUTH_PASS:?Set BASIC_AUTH_PASS in Coolify environment}
       MODEL_DIR: /models
       FASTSAM_MODEL: FastSAM-s.pt
       FASTSAM_DEVICE: "0"
@@ -31,7 +41,9 @@ services:
               count: 1
               capabilities: [gpu]
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9090/health"]
+      test:
+        - CMD-SHELL
+        - 'curl -fsS -u "$${BASIC_AUTH_USER}:$${BASIC_AUTH_PASS}" http://localhost:9090/health || exit 1'
       interval: 30s
       timeout: 10s
       retries: 3

@@ -65,11 +65,20 @@ docker build \
   -t ls-ml-sam3:fastsam-cpu .
 ```
 
-## Coolify Deployment (`https://labelstudio.versys-research.com`)
+## Standalone Secure Coolify Deployment (`https://labelstudio.versys-research.com`)
 
-1. Append `fastsam-ml` and `fastsam-models` from [docker-compose.coolify.yml](docker-compose.coolify.yml) into your Coolify Label Studio Compose stack.
-2. Set `LABEL_STUDIO_API_KEY` in Coolify's environment variables.
-3. In Label Studio (**Project -> Settings -> Model -> Connect Model**), connect `http://fastsam-ml:9090` and enable interactive preannotations.
+Deploying FastSAM as a **standalone Coolify resource** over HTTPS with **Basic Auth** lets you keep `SSRF_PROTECTION_ENABLED=true` enabled on your Label Studio instance:
+
+1. Create a new **Docker Compose** (or Dockerfile) resource in Coolify using [docker-compose.coolify.yml](docker-compose.coolify.yml) on the `fastsam` branch, and assign it an HTTPS domain (e.g. `https://fastsam.versys-research.com` pointing to port `9090`).
+2. Set these environment variables in Coolify:
+   - `LABEL_STUDIO_HOST=https://labelstudio.versys-research.com`
+   - `LABEL_STUDIO_URL=https://labelstudio.versys-research.com`
+   - `LABEL_STUDIO_API_KEY` (from Label Studio **Account & Settings → Access Token**)
+   - `BASIC_AUTH_USER` & `BASIC_AUTH_PASS` (strong random credentials)
+3. In Label Studio (**Project → Settings → Model → Connect Model**):
+   - **URL**: `https://fastsam.versys-research.com`
+   - Enable **Basic Auth** and enter `BASIC_AUTH_USER` / `BASIC_AUTH_PASS`
+   - Enable **Interactive preannotations**
 
 ## Label Studio Labeling Config XML Template
 
