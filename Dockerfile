@@ -1,19 +1,22 @@
 ARG BASE_IMAGE=nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
 FROM ${BASE_IMAGE}
 
-ARG ORT_PACKAGE=onnxruntime-gpu
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cu124
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:${PATH}" \
-    MODEL_REPO=moonbox-dev/sam3.1-onnx \
     MODEL_DIR=/models \
-    ORT_DEVICE=cuda \
-    GPU_MEM_LIMIT_GB=3.2 \
-    ORT_CPU_THREADS=4 \
-    EMBEDDING_CACHE_SIZE=8 \
-    TEXT_CACHE_SIZE=64 \
+    YOLO_CONFIG_DIR=/models/.config \
+    FASTSAM_MODEL=FastSAM-s.pt \
+    FASTSAM_DEVICE=auto \
+    FASTSAM_IMGSZ=1024 \
+    FASTSAM_CONF=0.4 \
+    FASTSAM_IOU=0.9 \
+    FASTSAM_RETINA_MASKS=true \
+    FASTSAM_CACHE_SIZE=4 \
+    FASTSAM_SINGLE_MASK_ON_POINT=true \
     LOG_LEVEL=INFO
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -32,9 +35,10 @@ WORKDIR /app
 RUN uv venv --python 3.11 /opt/venv
 
 COPY requirements.txt .
-RUN uv pip install --no-cache -r requirements.txt "${ORT_PACKAGE}"
+RUN uv pip install --no-cache --index-url "${TORCH_INDEX_URL}" torch torchvision && \
+    uv pip install --no-cache -r requirements.txt
 
-COPY sam3_engine.py model.py _wsgi.py ./
+COPY fastsam_engine.py model.py _wsgi.py ./
 
 RUN mkdir -p /models
 

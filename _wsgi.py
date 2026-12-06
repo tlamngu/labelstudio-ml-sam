@@ -1,4 +1,4 @@
-"""Label Studio ML Gunicorn and CLI entrypoint for SAM 3.1 ONNX."""
+"""Label Studio ML Gunicorn and CLI entrypoint for Ultralytics FastSAM."""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ logging.config.dictConfig(
 
 from label_studio_ml.api import init_app
 
-from model import SAM3Model
-from sam3_engine import get_engine
+from fastsam_engine import get_engine
+from model import FastSAMModel
 
 logger = logging.getLogger(__name__)
 _DEFAULT_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "config.json")
@@ -56,20 +56,20 @@ def get_kwargs_from_config(config_path: str = _DEFAULT_CONFIG_PATH) -> dict:
 
 
 def _warmup_engine_async() -> None:
-    """Download/warm up SAM3Engine inside the forked Gunicorn worker without touching master CUDA."""
+    """Load FastSAMEngine inside the forked Gunicorn worker without touching master CUDA."""
 
     def _run() -> None:
         try:
             get_engine()
         except Exception:
-            logger.exception("Background SAM3Engine warmup failed")
+            logger.exception("Background FastSAMEngine warmup failed")
 
-    thread = threading.Thread(target=_run, name="sam3-warmup", daemon=True)
+    thread = threading.Thread(target=_run, name="fastsam-warmup", daemon=True)
     thread.start()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Label Studio SAM 3.1 ONNX ML Backend")
+    parser = argparse.ArgumentParser(description="Label Studio FastSAM ML Backend")
     parser.add_argument("-p", "--port", dest="port", type=int, default=9090, help="Server port")
     parser.add_argument("--host", dest="host", type=str, default="0.0.0.0", help="Server host")
     parser.add_argument(
@@ -99,7 +99,7 @@ if __name__ == "__main__":
         "--check",
         dest="check",
         action="store_true",
-        help="Validate model instance and warm up SAM3Engine before launching server",
+        help="Validate model instance and warm up FastSAMEngine before launching server",
     )
     parser.add_argument(
         "--basic-auth-user",
@@ -132,19 +132,19 @@ if __name__ == "__main__":
                     kwargs[key] = val
 
     if args.check:
-        SAM3Model(**kwargs)
+        FastSAMModel(**kwargs)
         get_engine()
 
     app = init_app(
-        model_class=SAM3Model,
+        model_class=FastSAMModel,
         basic_auth_user=args.basic_auth_user,
         basic_auth_pass=args.basic_auth_pass,
     )
     app.run(host=args.host, port=args.port, debug=args.debug)
 else:
-    app = init_app(model_class=SAM3Model)
+    app = init_app(model_class=FastSAMModel)
     if (
-        os.getenv("SAM3_WARMUP_ON_FORK", "true").lower() in ("1", "true", "yes")
+        os.getenv("FASTSAM_WARMUP_ON_FORK", "true").lower() in ("1", "true", "yes")
         and hasattr(os, "register_at_fork")
     ):
         os.register_at_fork(after_in_child=_warmup_engine_async)

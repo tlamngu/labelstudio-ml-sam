@@ -11,3 +11,5 @@ tests
 README.md
 docker-compose.coolify.yml
 cache.db
+*.pt
+clip_b32_datacomp.ts

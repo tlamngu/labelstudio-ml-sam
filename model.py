@@ -1,9 +1,10 @@
-"""Label Studio ML Backend adapter for SAM 3.1 ONNX."""
+"""Label Studio ML Backend adapter for Ultralytics FastSAM."""
 
 from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from label_studio_ml.model import LabelStudioMLBase
 from label_studio_ml.response import ModelResponse
 from PIL import Image
 
-from sam3_engine import SAM3Engine, get_engine
+from fastsam_engine import DEFAULT_FASTSAM_MODEL, FastSAMEngine, get_engine
 
 logger = logging.getLogger(__name__)
 
@@ -120,14 +121,19 @@ def _resolve_output_label(
     return "object"
 
 
-class SAM3Model(LabelStudioMLBase):
-    """Label Studio ML Backend wrapping SAM 3.1 ONNX for interactive & concept segmentation."""
+def _default_model_version() -> str:
+    model_name = Path(os.getenv("FASTSAM_MODEL", DEFAULT_FASTSAM_MODEL)).stem.lower()
+    return os.getenv("MODEL_VERSION", f"ultralytics-{model_name}")
+
+
+class FastSAMModel(LabelStudioMLBase):
+    """Label Studio ML Backend wrapping Ultralytics FastSAM for interactive & text segmentation."""
 
     def setup(self) -> None:
-        self.set("model_version", os.getenv("MODEL_VERSION", "sam3.1-onnx-fp16"))
+        self.set("model_version", _default_model_version())
 
     @property
-    def engine(self) -> SAM3Engine:
+    def engine(self) -> FastSAMEngine:
         return get_engine()
 
     def _load_image_rgb(self, img_url: str, task_id: Any) -> np.ndarray:
@@ -137,8 +143,8 @@ class SAM3Model(LabelStudioMLBase):
 
     def _build_prediction(
         self,
-        masks: list[np.ndarray],
-        scores: list[float],
+        masks: np.ndarray,
+        scores: np.ndarray,
         width: int,
         height: int,
         from_name: str,
@@ -169,7 +175,7 @@ class SAM3Model(LabelStudioMLBase):
 
         return {
             "result": results,
-            "model_version": self.get("model_version") or "sam3.1-onnx-fp16",
+            "model_version": self.get("model_version") or _default_model_version(),
             "score": float(sum(valid_scores) / len(valid_scores)),
         }
 
@@ -182,7 +188,6 @@ class SAM3Model(LabelStudioMLBase):
         points_xy: list[list[float]] = []
         point_labels: list[int] = []
         boxes_xyxy: list[list[float]] = []
-        box_labels: list[int] = []
         text_prompts: list[str] = []
         selected_label: str | None = None
         width = fallback_width
@@ -212,7 +217,6 @@ class SAM3Model(LabelStudioMLBase):
                         height,
                     )
                 )
-                box_labels.append(1 if ctx.get("is_positive", True) else 0)
             elif ctx_type == "textarea":
                 raw_text = value.get("text")
                 if isinstance(raw_text, list):
@@ -230,7 +234,6 @@ class SAM3Model(LabelStudioMLBase):
             "points_xy": points_xy,
             "point_labels": point_labels,
             "boxes_xyxy": boxes_xyxy,
-            "box_labels": box_labels,
             "text_prompt": " ".join(text_prompts) if text_prompts else None,
             "selected_label": selected_label,
         }
@@ -241,7 +244,7 @@ class SAM3Model(LabelStudioMLBase):
         context: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> ModelResponse:
-        """Predict segmentation masks from interactive prompts or task text prompts."""
+        """Predict segmentation masks from interactive prompts, text prompts, or auto-everything."""
         if not tasks:
             return ModelResponse(predictions=[])
 
@@ -249,7 +252,11 @@ class SAM3Model(LabelStudioMLBase):
             self.parsed_label_config
         )
         context_results = (context or {}).get("result") or []
-        threshold = float(os.getenv("CONCEPT_SCORE_THRESHOLD", "0.5"))
+        auto_everything = os.getenv("FASTSAM_AUTO_SEGMENT_EVERYTHING", "false").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
 
         predictions: list[dict[str, Any]] = []
         for task in tasks:
@@ -264,7 +271,7 @@ class SAM3Model(LabelStudioMLBase):
             else:
                 task_prompt = None
 
-            if not context_results and not task_prompt:
+            if not context_results and not task_prompt and not auto_everything:
                 continue
 
             task_id = task.get("id")
@@ -278,51 +285,36 @@ class SAM3Model(LabelStudioMLBase):
             points_xy = parsed["points_xy"]
             point_labels = parsed["point_labels"]
             boxes_xyxy = parsed["boxes_xyxy"]
-            box_labels = parsed["box_labels"]
             text_prompt = parsed["text_prompt"] or task_prompt
             selected_label = parsed["selected_label"]
 
             output_label = _resolve_output_label(selected_label, text_prompt, available_labels)
 
             if points_xy:
-                mask_hw, iou = self.engine.predict_point(
+                pred_masks, pred_scores = self.engine.predict_point(
                     image_rgb=image_rgb,
                     points_xy=points_xy,
                     point_labels=point_labels,
                     cache_key=cache_key,
                 )
-                pred_masks = [mask_hw]
-                pred_scores = [iou]
             elif text_prompt is not None:
-                masks_khw, scores_k = self.engine.predict_concept(
+                pred_masks, pred_scores = self.engine.predict_text(
                     image_rgb=image_rgb,
                     text_prompt=text_prompt,
-                    exemplar_boxes_xyxy=boxes_xyxy or None,
-                    exemplar_box_labels=box_labels or None,
-                    score_threshold=threshold,
+                    boxes_xyxy=boxes_xyxy or None,
                     cache_key=cache_key,
                 )
-                pred_masks = list(masks_khw)
-                pred_scores = [float(s) for s in scores_k]
-            elif len(boxes_xyxy) == 1 and box_labels[0] == 1:
-                mask_hw, iou = self.engine.predict_single_box(
-                    image_rgb=image_rgb,
-                    box_xyxy=boxes_xyxy[0],
-                    cache_key=cache_key,
-                )
-                pred_masks = [mask_hw]
-                pred_scores = [iou]
             elif boxes_xyxy:
-                masks_khw, scores_k = self.engine.predict_concept(
+                pred_masks, pred_scores = self.engine.predict_boxes(
                     image_rgb=image_rgb,
-                    text_prompt=None,
-                    exemplar_boxes_xyxy=boxes_xyxy,
-                    exemplar_box_labels=box_labels,
-                    score_threshold=threshold,
+                    boxes_xyxy=boxes_xyxy,
                     cache_key=cache_key,
                 )
-                pred_masks = list(masks_khw)
-                pred_scores = [float(s) for s in scores_k]
+            elif auto_everything:
+                pred_masks, pred_scores = self.engine.predict_everything(
+                    image_rgb=image_rgb,
+                    cache_key=cache_key,
+                )
             else:
                 continue
 

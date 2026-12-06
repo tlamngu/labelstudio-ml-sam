@@ -1,9 +1,9 @@
-name: Build and Publish Docker Images
+name: Build and Publish FastSAM Docker Images
 
 on:
   push:
     branches:
-      - main
+      - fastsam
   workflow_dispatch:
 
 permissions:
@@ -17,12 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: cuda
+          - variant: fastsam-cuda
             base_image: nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
-            ort_package: onnxruntime-gpu
-          - variant: cpu
+            torch_index_url: https://download.pytorch.org/whl/cu124
+          - variant: fastsam-cpu
             base_image: python:3.11-slim
-            ort_package: onnxruntime
+            torch_index_url: https://download.pytorch.org/whl/cpu
 
     steps:
       - name: Checkout repository
@@ -56,6 +56,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BASE_IMAGE=${{ matrix.base_image }}
-            ORT_PACKAGE=${{ matrix.ort_package }}
+            TORCH_INDEX_URL=${{ matrix.torch_index_url }}
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=${{ matrix.variant }}

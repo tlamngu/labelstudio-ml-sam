@@ -8,4 +8,6 @@ venv/
 models/
 .env
 *.npz
+*.pt
+clip_b32_datacomp.ts
 cache.db
