@@ -1,0 +1,7 @@
+label-studio-ml @ https://github.com/HumanSignal/label-studio-ml-backend/archive/refs/heads/master.zip
+label-studio-converter
+gunicorn
+huggingface-hub
+numpy
+pillow
+tokenizers

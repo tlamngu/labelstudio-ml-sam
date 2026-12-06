@@ -1,0 +1,41 @@
+# Service snippet to append to Coolify's Label Studio Docker Compose stack.
+# Connect inside Label Studio -> Settings -> Model -> Add Model using URL:
+#   http://sam3-ml:9090
+
+services:
+  sam3-ml:
+    image: ghcr.io/${GHCR_OWNER:-your-org}/ls-ml-sam3:cuda
+    container_name: sam3-ml
+    restart: unless-stopped
+    environment:
+      LABEL_STUDIO_HOST: http://labelstudio:8080
+      LABEL_STUDIO_URL: http://labelstudio:8080
+      LABEL_STUDIO_API_KEY: ${LABEL_STUDIO_API_KEY:?Set LABEL_STUDIO_API_KEY in Coolify environment}
+      MODEL_REPO: moonbox-dev/sam3.1-onnx
+      MODEL_DIR: /models
+      HF_TOKEN: ${HF_TOKEN:-}
+      ORT_DEVICE: cuda
+      GPU_MEM_LIMIT_GB: "3.2"
+      ORT_CPU_THREADS: "4"
+      EMBEDDING_CACHE_SIZE: "8"
+      TEXT_CACHE_SIZE: "64"
+      CONCEPT_SCORE_THRESHOLD: "0.5"
+      LOG_LEVEL: INFO
+    volumes:
+      - sam3-models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9090/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+volumes:
+  sam3-models:
